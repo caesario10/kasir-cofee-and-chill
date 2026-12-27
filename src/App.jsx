@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout.jsx'
+import HistoryPage from './pages/HistoryPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
-import PlaceholderPage from './pages/PlaceholderPage.jsx'
+import PosPage from './pages/PosPage.jsx'
+import ProductsPage from './pages/ProductsPage.jsx'
 import { supabase } from './lib/supabase.js'
 
 export default function App() {
@@ -75,32 +77,16 @@ export default function App() {
             )
           }
         >
-          <Route
-            path="/pos"
-            element={
-              <PlaceholderPage
-                title="Layar Kasir"
-                description="Terhubung ke Supabase Auth. Katalog menu, keranjang, dan pembayaran tunai akan dibuat pada tahap berikutnya."
-              />
-            }
-          />
+          <Route path="/pos" element={<PosPage />} />
           <Route
             path="/history"
-            element={
-              <PlaceholderPage
-                title="Riwayat & Laporan Hari Ini (WIB)"
-                description="Terhubung ke Supabase Auth. Ringkasan omzet dan daftar transaksi hari ini akan dibuat pada tahap berikutnya."
-              />
-            }
+            element={<HistoryPage profile={profile} />}
           />
           <Route
             path="/products"
             element={
               profile?.role === 'admin' ? (
-                <PlaceholderPage
-                  title="Kelola Produk & Stok"
-                  description="Terhubung ke Supabase Auth (khusus Admin). Daftar produk dan pengaturan stok akan dibuat pada tahap berikutnya."
-                />
+                <ProductsPage />
               ) : (
                 <Navigate to="/pos" replace />
               )
