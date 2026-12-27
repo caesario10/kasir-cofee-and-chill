@@ -8,14 +8,21 @@ import {
 } from '../lib/format.js'
 
 const TEMP_OPTIONS = [
-  { value: 'cold', label: 'Cold' },
   { value: 'hot', label: 'Hot' },
+  { value: 'cold', label: 'Cold' },
 ]
 
 const SUGAR_OPTIONS = [
-  { value: 'normal', label: 'Normal Sugar' },
-  { value: 'less', label: 'Less Sugar' },
-  { value: 'no', label: 'No Sugar' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'less', label: 'Less' },
+  { value: 'no', label: 'No' },
+]
+
+const CATEGORIES = [
+  { key: 'all', label: 'Semua' },
+  { key: 'coffee', label: 'Coffee' },
+  { key: 'dessert', label: 'Dessert' },
+  { key: 'other', label: 'Lainnya' },
 ]
 
 const QUICK_CASH_AMOUNTS = [
@@ -25,19 +32,48 @@ const QUICK_CASH_AMOUNTS = [
   { label: '100rb', value: 100000 },
 ]
 
-function buildCartKey(productId, temperature, sugarLevel) {
-  return `${productId}__${temperature ?? 'none'}__${sugarLevel ?? 'none'}`
+function CategoryIcon({ category }) {
+  if (category === 'coffee') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M17 8h1a4 4 0 1 1 0 8h-1" />
+        <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" />
+      </svg>
+    )
+  }
+  if (category === 'dessert') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8" />
+        <path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1" />
+        <path d="M2 21h20" />
+        <path d="M7 8v3" />
+        <path d="M12 8v3" />
+        <path d="M17 8v3" />
+      </svg>
+    )
+  }
+  if (category === 'other') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M8 12h8" />
+        <path d="M12 8v8" />
+      </svg>
+    )
+  }
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </svg>
+  )
 }
 
-function formatOptionTag(temperature, sugarLevel) {
-  if (!temperature && !sugarLevel) return ''
-  const tempLabel = temperature === 'hot' ? 'Hot' : 'Cold'
-  const sugarMap = {
-    normal: 'Normal Sugar',
-    less: 'Less Sugar',
-    no: 'No Sugar',
-  }
-  return `${tempLabel} · ${sugarMap[sugarLevel] ?? 'Normal Sugar'}`
+function buildCartKey(productId, temperature, sugarLevel) {
+  return `${productId}__${temperature ?? 'none'}__${sugarLevel ?? 'none'}`
 }
 
 export default function PosPage() {
@@ -47,17 +83,13 @@ export default function PosPage() {
 
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
+  const [coffeeSelections, setCoffeeSelections] = useState({})
 
   const [cart, setCart] = useState([])
   const [cashInput, setCashInput] = useState('')
   const [checkoutError, setCheckoutError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [receipt, setReceipt] = useState(null)
-
-  const [coffeePicker, setCoffeePicker] = useState(null)
-  const [selectedTemp, setSelectedTemp] = useState('cold')
-  const [selectedSugar, setSelectedSugar] = useState('normal')
-  const [pickerQty, setPickerQty] = useState(1)
 
   const loadProducts = useCallback(async () => {
     setLoading(true)
@@ -82,17 +114,6 @@ export default function PosPage() {
   useEffect(() => {
     loadProducts()
   }, [loadProducts])
-
-  useEffect(() => {
-    if (!coffeePicker) return
-    function onKeyDown(e) {
-      if (e.key === 'Escape') {
-        setCoffeePicker(null)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [coffeePicker])
 
   const filteredProducts = useMemo(() => {
     const keyword = search.trim().toLowerCase()
@@ -140,33 +161,45 @@ export default function PosPage() {
     parsedCash === null ||
     parsedCash < cartTotal
 
-  function addItemToCart(
-    product,
-    temperature = null,
-    sugarLevel = null,
-    qtyToAdd = 1
-  ) {
+  function getCoffeeChoice(productId) {
+    return coffeeSelections[productId] ?? { temp: 'cold', sugar: 'normal' }
+  }
+
+  function updateCoffeeChoice(productId, patch) {
+    setCoffeeSelections((prev) => ({
+      ...prev,
+      [productId]: {
+        ...(prev[productId] ?? { temp: 'cold', sugar: 'normal' }),
+        ...patch,
+      },
+    }))
+  }
+
+  function addItemToCart(product) {
+    if (product.stock <= 0) return
+
     setReceipt(null)
     setCheckoutError('')
 
     const usedQty = qtyInCartByProduct[product.id] ?? 0
-    const remaining = product.stock - usedQty
-    if (remaining <= 0 || qtyToAdd > remaining) {
+    if (usedQty >= product.stock) {
       setCheckoutError(
         `Stok "${product.name}" tersisa ${product.stock}, tidak bisa ditambah lagi.`
       )
       return
     }
 
+    const isCoffee = product.category === 'coffee'
+    const choice = isCoffee ? getCoffeeChoice(product.id) : null
+    const temperature = isCoffee ? choice.temp : null
+    const sugarLevel = isCoffee ? choice.sugar : null
     const key = buildCartKey(product.id, temperature, sugarLevel)
 
     setCart((prev) => {
       const existing = prev.find((row) => row.key === key)
       if (existing) {
         return prev.map((row) =>
-          row.key === key
-            ? { ...row, quantity: row.quantity + qtyToAdd }
-            : row
+          row.key === key ? { ...row, quantity: row.quantity + 1 } : row
         )
       }
       return [
@@ -179,39 +212,10 @@ export default function PosPage() {
           price: product.price,
           temperature,
           sugarLevel,
-          quantity: qtyToAdd,
+          quantity: 1,
         },
       ]
     })
-  }
-
-  function handleSelectProduct(product) {
-    if (product.stock <= 0) return
-
-    const usedQty = qtyInCartByProduct[product.id] ?? 0
-    if (usedQty >= product.stock) {
-      setCheckoutError(
-        `Stok "${product.name}" tersisa ${product.stock}, sudah maksimal di keranjang.`
-      )
-      return
-    }
-
-    if (product.category === 'coffee') {
-      setCoffeePicker(product)
-      setSelectedTemp('cold')
-      setSelectedSugar('normal')
-      setPickerQty(1)
-      return
-    }
-
-    addItemToCart(product, null, null, 1)
-  }
-
-  function handleConfirmCoffee(event) {
-    event.preventDefault()
-    if (!coffeePicker) return
-    addItemToCart(coffeePicker, selectedTemp, selectedSugar, pickerQty)
-    setCoffeePicker(null)
   }
 
   function updateCartQty(itemKey, delta) {
@@ -299,64 +303,63 @@ export default function PosPage() {
     await loadProducts()
   }
 
-  const pickerMaxRemaining = coffeePicker
-    ? Math.max(0, coffeePicker.stock - (qtyInCartByProduct[coffeePicker.id] ?? 0))
-    : 0
-
   return (
     <div className="pos-grid">
-      <section className="panel" aria-labelledby="pos-menu-heading">
-        <div className="panel-header">
-          <div>
-            <h1 id="pos-menu-heading" className="panel-title">
-              Layar Kasir
-            </h1>
-            <p className="panel-subtitle">
-              Cari lalu klik menu aktif untuk masuk ke keranjang.
-            </p>
+      <section className="pos-catalog" aria-labelledby="pos-menu-heading">
+        <div className="catalog-head">
+          <h1 id="pos-menu-heading" className="catalog-title">
+            Pilih Kategori
+          </h1>
+          <div className="search-wrap">
+            <input
+              type="search"
+              aria-label="Cari produk aktif"
+              className="search-input"
+              placeholder="Cari menu atau kategori..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
           </div>
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={loadProducts}
-            disabled={loading}
-          >
-            Muat Ulang
-          </button>
         </div>
 
-        <div className="pos-toolbar">
-          <input
-            type="search"
-            aria-label="Cari produk aktif"
-            className="search-input"
-            placeholder="Cari menu (kopi, dessert...)"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        <div className="category-strip" role="tablist" aria-label="Filter kategori menu">
+          {CATEGORIES.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={categoryFilter === tab.key}
+              className={
+                categoryFilter === tab.key
+                  ? 'category-tile active'
+                  : 'category-tile'
+              }
+              onClick={() => setCategoryFilter(tab.key)}
+            >
+              <span className="category-icon-box">
+                <CategoryIcon category={tab.key} />
+              </span>
+              <span>{tab.label}</span>
+            </button>
+          ))}
+        </div>
 
-          <div className="filter-tabs" role="tablist" aria-label="Filter kategori menu">
-            {[
-              { key: 'all', label: 'Semua' },
-              { key: 'coffee', label: 'Coffee' },
-              { key: 'dessert', label: 'Dessert' },
-              { key: 'other', label: 'Lainnya' },
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={categoryFilter === tab.key}
-                className={
-                  categoryFilter === tab.key
-                    ? 'filter-tab active'
-                    : 'filter-tab'
-                }
-                onClick={() => setCategoryFilter(tab.key)}
-              >
-                {tab.label}
-              </button>
-            ))}
+        <div className="catalog-subhead">
+          <h2>
+            {categoryFilter === 'all'
+              ? 'Semua Menu'
+              : `Menu ${getCategoryLabel(categoryFilter)}`}
+          </h2>
+          <div className="catalog-subhead-right">
+            <span>{filteredProducts.length} Menu</span>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={loadProducts}
+              disabled={loading}
+            >
+              Muat Ulang
+            </button>
           </div>
         </div>
 
@@ -375,34 +378,103 @@ export default function PosPage() {
             {filteredProducts.map((product) => {
               const outOfStock = product.stock <= 0
               const inCart = qtyInCartByProduct[product.id] ?? 0
+              const isCoffee = product.category === 'coffee'
+              const choice = isCoffee ? getCoffeeChoice(product.id) : null
+              const atMaxStock = inCart >= product.stock
+
               return (
-                <button
+                <article
                   key={product.id}
-                  type="button"
                   className={
                     outOfStock ? 'menu-card out-of-stock' : 'menu-card'
                   }
-                  disabled={outOfStock}
-                  onClick={() => handleSelectProduct(product)}
                 >
                   <div className="menu-card-top">
-                    <span className="menu-category">
+                    <span className="menu-category-pill">
                       {getCategoryLabel(product.category)}
                     </span>
                     {outOfStock ? (
                       <span className="status-badge inactive">Stok Habis</span>
                     ) : (
                       <span className="menu-stock">
-                        Stok: {product.stock}
+                        Stok {product.stock}
                         {inCart > 0 ? ` (${inCart})` : ''}
                       </span>
                     )}
                   </div>
-                  <span className="menu-name">{product.name}</span>
-                  <span className="menu-price">
-                    {formatRupiah(product.price)}
-                  </span>
-                </button>
+
+                  <div className="menu-card-body">
+                    <h3 className="menu-name">{product.name}</h3>
+                    <p className="menu-price">{formatRupiah(product.price)}</p>
+                  </div>
+
+                  {isCoffee && !outOfStock ? (
+                    <div className="card-options">
+                      <div className="card-opt-row">
+                        <span className="card-opt-label">Suhu</span>
+                        <div className="card-opt-pills">
+                          {TEMP_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              aria-pressed={choice.temp === opt.value}
+                              className={
+                                choice.temp === opt.value
+                                  ? 'mini-pill active'
+                                  : 'mini-pill'
+                              }
+                              onClick={() =>
+                                updateCoffeeChoice(product.id, {
+                                  temp: opt.value,
+                                })
+                              }
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="card-opt-row">
+                        <span className="card-opt-label">Gula</span>
+                        <div className="card-opt-pills">
+                          {SUGAR_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              aria-pressed={choice.sugar === opt.value}
+                              className={
+                                choice.sugar === opt.value
+                                  ? 'mini-pill active'
+                                  : 'mini-pill'
+                              }
+                              onClick={() =>
+                                updateCoffeeChoice(product.id, {
+                                  sugar: opt.value,
+                                })
+                              }
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    className="btn-primary card-add-btn"
+                    disabled={outOfStock || atMaxStock}
+                    onClick={() => addItemToCart(product)}
+                  >
+                    {outOfStock
+                      ? 'Stok Habis'
+                      : atMaxStock
+                        ? 'Stok Maksimal'
+                        : 'Tambah ke Keranjang'}
+                  </button>
+                </article>
               )
             })}
           </div>
@@ -496,7 +568,7 @@ export default function PosPage() {
           <>
             <div className="panel-header">
               <h2 id="cart-heading" className="panel-title">
-                Keranjang &amp; Bayar
+                Tagihan
               </h2>
               {cart.length > 0 ? (
                 <button
@@ -518,7 +590,7 @@ export default function PosPage() {
             ) : (
               <div className="cart-items">
                 {cart.map((item) => {
-                  const optionLabel = formatOptionTag(
+                  const optionLabel = formatCoffeeOption(
                     item.temperature,
                     item.sugarLevel
                   )
@@ -649,121 +721,6 @@ export default function PosPage() {
           </>
         )}
       </aside>
-
-      {coffeePicker ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="coffee-option-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setCoffeePicker(null)
-          }}
-        >
-          <form className="modal-card" onSubmit={handleConfirmCoffee}>
-            <div className="modal-head">
-              <div>
-                <h2 id="coffee-option-title" className="panel-title">
-                  {coffeePicker.name}
-                </h2>
-                <p className="panel-subtitle">
-                  {formatRupiah(coffeePicker.price)} · Sisa stok {pickerMaxRemaining}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="qty-btn"
-                aria-label="Tutup pilihan"
-                onClick={() => setCoffeePicker(null)}
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="option-group">
-              <span className="option-label">Suhu</span>
-              <div className="option-pills">
-                {TEMP_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={selectedTemp === opt.value}
-                    className={
-                      selectedTemp === opt.value
-                        ? 'option-pill active'
-                        : 'option-pill'
-                    }
-                    onClick={() => setSelectedTemp(opt.value)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="option-group">
-              <span className="option-label">Tingkat Gula</span>
-              <div className="option-pills">
-                {SUGAR_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={selectedSugar === opt.value}
-                    className={
-                      selectedSugar === opt.value
-                        ? 'option-pill active'
-                        : 'option-pill'
-                    }
-                    onClick={() => setSelectedSugar(opt.value)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="option-group">
-              <span className="option-label">Jumlah</span>
-              <div className="qty-controls">
-                <button
-                  type="button"
-                  className="qty-btn"
-                  aria-label="Kurangi jumlah"
-                  disabled={pickerQty <= 1}
-                  onClick={() => setPickerQty((q) => Math.max(1, q - 1))}
-                >
-                  −
-                </button>
-                <span className="qty-val">{pickerQty}</span>
-                <button
-                  type="button"
-                  className="qty-btn"
-                  aria-label="Tambah jumlah"
-                  disabled={pickerQty >= pickerMaxRemaining}
-                  onClick={() =>
-                    setPickerQty((q) => Math.min(pickerMaxRemaining, q + 1))
-                  }
-                >
-                  +
-                </button>
-              </div>
-            </div>
-
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => setCoffeePicker(null)}
-              >
-                Batal
-              </button>
-              <button type="submit" className="btn-primary">
-                Tambah · {formatRupiah(coffeePicker.price * pickerQty)}
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
     </div>
   )
 }
