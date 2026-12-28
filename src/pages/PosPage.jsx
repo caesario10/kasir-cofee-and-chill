@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
+import ProductPhoto from '../components/ProductPhoto.jsx'
 import {
   formatCoffeeOption,
   formatRupiah,
@@ -403,9 +404,16 @@ export default function PosPage() {
                     )}
                   </div>
 
-                  <div className="menu-card-body">
-                    <h3 className="menu-name">{product.name}</h3>
-                    <p className="menu-price">{formatRupiah(product.price)}</p>
+                  <div className="menu-card-main">
+                    <ProductPhoto
+                      name={product.name}
+                      category={product.category}
+                      variant="card"
+                    />
+                    <div className="menu-card-body">
+                      <h3 className="menu-name">{product.name}</h3>
+                      <p className="menu-price">{formatRupiah(product.price)}</p>
+                    </div>
                   </div>
 
                   {isCoffee && !outOfStock ? (
@@ -596,17 +604,24 @@ export default function PosPage() {
                   )
                   return (
                     <div key={item.key} className="cart-row">
-                      <div className="cart-item-info">
-                        <span className="cart-item-name">{item.name}</span>
-                        {optionLabel ? (
-                          <span className="cart-item-opt">{optionLabel}</span>
-                        ) : null}
-                        <span className="cart-item-sub">
-                          {formatRupiah(item.price)} × {item.quantity} ={' '}
-                          <strong>
-                            {formatRupiah(item.price * item.quantity)}
-                          </strong>
-                        </span>
+                      <div className="cart-item-lead">
+                        <ProductPhoto
+                          name={item.name}
+                          category={item.category}
+                          variant="thumb"
+                        />
+                        <div className="cart-item-info">
+                          <span className="cart-item-name">{item.name}</span>
+                          {optionLabel ? (
+                            <span className="cart-item-opt">{optionLabel}</span>
+                          ) : null}
+                          <span className="cart-item-sub">
+                            {formatRupiah(item.price)} × {item.quantity} ={' '}
+                            <strong>
+                              {formatRupiah(item.price * item.quantity)}
+                            </strong>
+                          </span>
+                        </div>
                       </div>
 
                       <div className="qty-controls">

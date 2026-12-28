@@ -1260,3 +1260,43 @@ select {
     border: 1px solid #d6d3d1;
   }
 }
+
+/* Product Photos */
+.menu-card-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.product-photo-card {
+  width: 76px;
+  height: 76px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  flex-shrink: 0;
+}
+
+.product-photo-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  flex-shrink: 0;
+}
+
+.product-photo-fallback {
+  display: grid;
+  place-items: center;
+  color: var(--ink-muted);
+}
+
+.cart-item-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
