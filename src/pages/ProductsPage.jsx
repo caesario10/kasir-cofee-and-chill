@@ -321,6 +321,19 @@ export default function ProductsPage() {
                       >
                         {product.is_active ? 'Aktif' : 'Nonaktif'}
                       </span>
+                      {product.is_active && product.stock <= 5 ? (
+                        <span
+                          className={
+                            product.stock === 0
+                              ? 'stock-alert-badge critical'
+                              : 'stock-alert-badge warning'
+                          }
+                        >
+                          {product.stock === 0
+                            ? 'Stok Habis'
+                            : `Stok Menipis (${product.stock})`}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="product-meta">
                       <span>{getCategoryLabel(product.category)}</span>

@@ -5,6 +5,8 @@ import {
   formatCoffeeOption,
   formatRupiah,
   formatWibDateTime,
+  getOrderTypeLabel,
+  getPaymentMethodLabel,
   getWibDateKey,
 } from '../lib/format.js'
 
@@ -34,7 +36,7 @@ export default function HistoryPage({ profile }) {
     const { data, error } = await supabase
       .from('transactions')
       .select(
-        'id, transaction_number, total_amount, cash_received, change_amount, created_at, profiles(full_name), transaction_items(id, product_name, unit_price, quantity, temperature, sugar_level, subtotal)'
+        'id, transaction_number, payment_method, order_type, customer_name, table_number, subtotal_amount, discount_amount, tax_amount, total_amount, cash_received, change_amount, created_at, profiles(full_name), transaction_items(id, product_name, unit_price, quantity, temperature, sugar_level, subtotal)'
       )
       .order('created_at', { ascending: false })
 
@@ -96,6 +98,10 @@ export default function HistoryPage({ profile }) {
       const code = getTransactionCode(tx)
       const timeWib = formatWibDateTime(tx.created_at)
       const cashierName = tx.profiles?.full_name || '-'
+      const paymentLabel = getPaymentMethodLabel(tx.payment_method)
+      const orderLabel = getOrderTypeLabel(tx.order_type)
+      const customerLabel = tx.customer_name || '-'
+      const tableLabel = tx.table_number || '-'
       const items = tx.transaction_items ?? []
 
       if (items.length === 0) {
@@ -103,13 +109,20 @@ export default function HistoryPage({ profile }) {
           'No. Transaksi': code,
           'Waktu (WIB)': timeWib,
           Kasir: cashierName,
+          'Tipe Pesanan': orderLabel,
+          Pelanggan: customerLabel,
+          'No. Meja': tableLabel,
+          'Metode Bayar': paymentLabel,
           Produk: '-',
           Opsi: '-',
           Qty: 0,
           'Harga Satuan (Rp)': 0,
-          'Subtotal (Rp)': 0,
+          'Subtotal Item (Rp)': 0,
+          'Subtotal Transaksi (Rp)': tx.subtotal_amount || tx.total_amount,
+          'Diskon (Rp)': tx.discount_amount ?? 0,
+          'PB1 10% (Rp)': tx.tax_amount ?? 0,
           'Total Transaksi (Rp)': tx.total_amount,
-          'Tunai Diterima (Rp)': tx.cash_received,
+          'Tunai / Bayar (Rp)': tx.cash_received,
           'Kembalian (Rp)': tx.change_amount,
         })
         continue
@@ -120,13 +133,21 @@ export default function HistoryPage({ profile }) {
           'No. Transaksi': code,
           'Waktu (WIB)': timeWib,
           Kasir: cashierName,
+          'Tipe Pesanan': orderLabel,
+          Pelanggan: customerLabel,
+          'No. Meja': tableLabel,
+          'Metode Bayar': paymentLabel,
           Produk: item.product_name,
           Opsi: formatCoffeeOption(item.temperature, item.sugar_level) || '-',
           Qty: item.quantity,
           'Harga Satuan (Rp)': item.unit_price,
-          'Subtotal (Rp)': item.subtotal,
+          'Subtotal Item (Rp)': item.subtotal,
+          'Subtotal Transaksi (Rp)':
+            index === 0 ? tx.subtotal_amount || tx.total_amount : '',
+          'Diskon (Rp)': index === 0 ? (tx.discount_amount ?? 0) : '',
+          'PB1 10% (Rp)': index === 0 ? (tx.tax_amount ?? 0) : '',
           'Total Transaksi (Rp)': index === 0 ? tx.total_amount : '',
-          'Tunai Diterima (Rp)': index === 0 ? tx.cash_received : '',
+          'Tunai / Bayar (Rp)': index === 0 ? tx.cash_received : '',
           'Kembalian (Rp)': index === 0 ? tx.change_amount : '',
         })
       })
@@ -142,13 +163,20 @@ export default function HistoryPage({ profile }) {
       { wch: 18 },
       { wch: 22 },
       { wch: 18 },
+      { wch: 14 },
+      { wch: 18 },
+      { wch: 10 },
+      { wch: 14 },
       { wch: 24 },
       { wch: 20 },
       { wch: 6 },
       { wch: 18 },
-      { wch: 16 },
+      { wch: 18 },
+      { wch: 22 },
+      { wch: 14 },
+      { wch: 14 },
       { wch: 20 },
-      { wch: 20 },
+      { wch: 18 },
       { wch: 16 },
     ]
     XLSX.utils.book_append_sheet(wb, wsDetails, 'Detail Transaksi')
@@ -231,9 +259,16 @@ export default function HistoryPage({ profile }) {
                   onClick={() => setSelectedTx(tx)}
                 >
                   <div className="history-row-main">
-                    <span className="history-code">{code}</span>
+                    <div className="history-code-line">
+                      <span className="history-code">{code}</span>
+                      <span className="status-badge active">
+                        {getPaymentMethodLabel(tx.payment_method)}
+                      </span>
+                    </div>
                     <span className="history-time">
-                      {formatWibDateTime(tx.created_at)}
+                      {formatWibDateTime(tx.created_at)} ·{' '}
+                      {getOrderTypeLabel(tx.order_type)}
+                      {tx.customer_name ? ` · ${tx.customer_name}` : ''}
                     </span>
                   </div>
                   <div className="history-row-right">
@@ -266,11 +301,25 @@ export default function HistoryPage({ profile }) {
                   {getTransactionCode(selectedTx)}
                 </h2>
                 <p className="panel-subtitle">
-                  {formatWibDateTime(selectedTx.created_at)}
-                  {selectedTx.profiles?.full_name
-                    ? ` · Kasir: ${selectedTx.profiles.full_name}`
-                    : ''}
+                  {formatWibDateTime(selectedTx.created_at)} ·{' '}
+                  {getOrderTypeLabel(selectedTx.order_type)} ·{' '}
+                  {getPaymentMethodLabel(selectedTx.payment_method)}
                 </p>
+                {selectedTx.profiles?.full_name ||
+                selectedTx.customer_name ||
+                selectedTx.table_number ? (
+                  <p className="panel-subtitle">
+                    {selectedTx.profiles?.full_name
+                      ? `Kasir: ${selectedTx.profiles.full_name}`
+                      : ''}
+                    {selectedTx.customer_name
+                      ? ` · Pelanggan: ${selectedTx.customer_name}`
+                      : ''}
+                    {selectedTx.table_number
+                      ? ` · Meja ${selectedTx.table_number}`
+                      : ''}
+                  </p>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -308,18 +357,41 @@ export default function HistoryPage({ profile }) {
             </div>
 
             <div className="detail-totals">
+              {selectedTx.subtotal_amount ? (
+                <div className="detail-total-line">
+                  <span>Subtotal</span>
+                  <span>{formatRupiah(selectedTx.subtotal_amount)}</span>
+                </div>
+              ) : null}
+              {selectedTx.discount_amount > 0 ? (
+                <div className="detail-total-line">
+                  <span>Diskon</span>
+                  <span>−{formatRupiah(selectedTx.discount_amount)}</span>
+                </div>
+              ) : null}
+              {selectedTx.tax_amount > 0 ? (
+                <div className="detail-total-line">
+                  <span>PB1 (10%)</span>
+                  <span>{formatRupiah(selectedTx.tax_amount)}</span>
+                </div>
+              ) : null}
               <div className="detail-total-line">
                 <span>Total</span>
                 <strong>{formatRupiah(selectedTx.total_amount)}</strong>
               </div>
-              <div className="detail-total-line">
-                <span>Tunai</span>
-                <span>{formatRupiah(selectedTx.cash_received)}</span>
-              </div>
-              <div className="detail-total-line">
-                <span>Kembalian</span>
-                <span>{formatRupiah(selectedTx.change_amount)}</span>
-              </div>
+              {selectedTx.payment_method === 'cash' ||
+              !selectedTx.payment_method ? (
+                <>
+                  <div className="detail-total-line">
+                    <span>Tunai</span>
+                    <span>{formatRupiah(selectedTx.cash_received)}</span>
+                  </div>
+                  <div className="detail-total-line">
+                    <span>Kembalian</span>
+                    <span>{formatRupiah(selectedTx.change_amount)}</span>
+                  </div>
+                </>
+              ) : null}
             </div>
 
             <div className="modal-actions">

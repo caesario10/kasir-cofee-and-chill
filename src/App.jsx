@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout.jsx'
+import DashboardPage from './pages/DashboardPage.jsx'
 import HistoryPage from './pages/HistoryPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import PosPage from './pages/PosPage.jsx'
@@ -77,10 +78,20 @@ export default function App() {
             )
           }
         >
-          <Route path="/pos" element={<PosPage />} />
+          <Route path="/pos" element={<PosPage profile={profile} />} />
           <Route
             path="/history"
             element={<HistoryPage profile={profile} />}
+          />
+          <Route
+            path="/dashboard"
+            element={
+              profile?.role === 'admin' ? (
+                <DashboardPage />
+              ) : (
+                <Navigate to="/pos" replace />
+              )
+            }
           />
           <Route
             path="/products"

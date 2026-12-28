@@ -6,6 +6,8 @@ import {
   formatRupiah,
   formatWibDateTime,
   getCategoryLabel,
+  getOrderTypeLabel,
+  getPaymentMethodLabel,
 } from '../lib/format.js'
 
 const TEMP_OPTIONS = [
@@ -32,6 +34,24 @@ const QUICK_CASH_AMOUNTS = [
   { label: '50rb', value: 50000 },
   { label: '100rb', value: 100000 },
 ]
+
+const PAYMENT_METHODS = [
+  { value: 'cash', label: 'Tunai' },
+  { value: 'qris', label: 'QRIS' },
+  { value: 'transfer', label: 'Transfer' },
+]
+
+const HELD_STORAGE_KEY = 'cofee_chill_held_orders_v1'
+
+function loadInitialHeldOrders() {
+  try {
+    const raw = localStorage.getItem(HELD_STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
 
 function CategoryIcon({ category }) {
   if (category === 'coffee') {
@@ -73,11 +93,64 @@ function CategoryIcon({ category }) {
   )
 }
 
+function DummyQrCode() {
+  return (
+    <svg
+      className="qris-svg"
+      viewBox="0 0 120 120"
+      width="180"
+      height="180"
+      role="img"
+      aria-label="Kode QRIS Pembayaran"
+    >
+      <rect width="120" height="120" rx="8" fill="#ffffff" />
+      <rect x="10" y="10" width="28" height="28" fill="#1f1916" />
+      <rect x="15" y="15" width="18" height="18" fill="#ffffff" />
+      <rect x="19" y="19" width="10" height="10" fill="#1f1916" />
+
+      <rect x="82" y="10" width="28" height="28" fill="#1f1916" />
+      <rect x="87" y="15" width="18" height="18" fill="#ffffff" />
+      <rect x="91" y="19" width="10" height="10" fill="#1f1916" />
+
+      <rect x="10" y="82" width="28" height="28" fill="#1f1916" />
+      <rect x="15" y="87" width="18" height="18" fill="#ffffff" />
+      <rect x="19" y="91" width="10" height="10" fill="#1f1916" />
+
+      <rect x="46" y="12" width="8" height="8" fill="#1f1916" />
+      <rect x="62" y="12" width="12" height="8" fill="#1f1916" />
+      <rect x="46" y="26" width="14" height="8" fill="#1f1916" />
+      <rect x="68" y="28" width="8" height="10" fill="#1f1916" />
+
+      <rect x="12" y="46" width="10" height="10" fill="#1f1916" />
+      <rect x="28" y="50" width="14" height="8" fill="#1f1916" />
+      <rect x="48" y="46" width="22" height="22" rx="3" fill="#6b3e26" />
+      <rect x="54" y="52" width="10" height="10" fill="#ffffff" />
+      <rect x="76" y="48" width="12" height="8" fill="#1f1916" />
+      <rect x="96" y="46" width="14" height="14" fill="#1f1916" />
+
+      <rect x="14" y="64" width="12" height="10" fill="#1f1916" />
+      <rect x="34" y="66" width="8" height="10" fill="#1f1916" />
+      <rect x="76" y="64" width="10" height="12" fill="#1f1916" />
+      <rect x="94" y="68" width="14" height="8" fill="#1f1916" />
+
+      <rect x="46" y="84" width="12" height="10" fill="#1f1916" />
+      <rect x="66" y="82" width="10" height="14" fill="#1f1916" />
+      <rect x="84" y="84" width="12" height="12" fill="#1f1916" />
+      <rect x="102" y="84" width="8" height="26" fill="#1f1916" />
+      <rect x="48" y="100" width="24" height="10" fill="#1f1916" />
+      <rect x="80" y="102" width="14" height="8" fill="#1f1916" />
+    </svg>
+  )
+}
+
 function buildCartKey(productId, temperature, sugarLevel) {
   return `${productId}__${temperature ?? 'none'}__${sugarLevel ?? 'none'}`
 }
 
-export default function PosPage() {
+export default function PosPage({ profile }) {
+  const isAdmin = profile?.role === 'admin'
+  const [thermalWidth, setThermalWidth] = useState('58mm')
+
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -87,7 +160,19 @@ export default function PosPage() {
   const [coffeeSelections, setCoffeeSelections] = useState({})
 
   const [cart, setCart] = useState([])
+  const [orderType, setOrderType] = useState('takeaway')
+  const [customerName, setCustomerName] = useState('')
+  const [tableNumber, setTableNumber] = useState('')
+
+  const [discountType, setDiscountType] = useState('percent')
+  const [discountInput, setDiscountInput] = useState('')
+  const [taxEnabled, setTaxEnabled] = useState(false)
+
+  const [paymentMethod, setPaymentMethod] = useState('cash')
   const [cashInput, setCashInput] = useState('')
+  const [qrisModalOpen, setQrisModalOpen] = useState(false)
+
+  const [heldOrders, setHeldOrders] = useState(loadInitialHeldOrders)
   const [checkoutError, setCheckoutError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [receipt, setReceipt] = useState(null)
@@ -116,6 +201,25 @@ export default function PosPage() {
     loadProducts()
   }, [loadProducts])
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(HELD_STORAGE_KEY, JSON.stringify(heldOrders))
+    } catch {
+      // Abaikan jika storage browser penuh/diblokir
+    }
+  }, [heldOrders])
+
+  useEffect(() => {
+    if (!qrisModalOpen) return
+    function onKeyDown(e) {
+      if (e.key === 'Escape' && !submitting) {
+        setQrisModalOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [qrisModalOpen, submitting])
+
   const filteredProducts = useMemo(() => {
     const keyword = search.trim().toLowerCase()
     return products.filter((item) => {
@@ -135,9 +239,29 @@ export default function PosPage() {
     return map
   }, [cart])
 
-  const cartTotal = useMemo(() => {
+  const subtotalAmount = useMemo(() => {
     return cart.reduce((sum, item) => sum + item.price * item.quantity, 0)
   }, [cart])
+
+  const parsedDiscountValue = useMemo(() => {
+    const trimmed = discountInput.trim()
+    if (!/^\d+$/.test(trimmed)) return 0
+    const val = Number.parseInt(trimmed, 10)
+    return Number.isSafeInteger(val) && val > 0 ? val : 0
+  }, [discountInput])
+
+  const discountAmount = useMemo(() => {
+    if (subtotalAmount <= 0 || parsedDiscountValue <= 0) return 0
+    if (discountType === 'percent') {
+      const pct = Math.min(parsedDiscountValue, 100)
+      return Math.round((subtotalAmount * pct) / 100)
+    }
+    return Math.min(parsedDiscountValue, subtotalAmount)
+  }, [subtotalAmount, discountType, parsedDiscountValue])
+
+  const afterDiscount = Math.max(0, subtotalAmount - discountAmount)
+  const taxAmount = taxEnabled ? Math.round(afterDiscount * 0.1) : 0
+  const grandTotal = afterDiscount + taxAmount
 
   const parsedCash = useMemo(() => {
     const trimmed = cashInput.trim()
@@ -147,20 +271,27 @@ export default function PosPage() {
   }, [cashInput])
 
   const shortageAmount =
-    cartTotal > 0 && parsedCash !== null && parsedCash < cartTotal
-      ? cartTotal - parsedCash
+    paymentMethod === 'cash' &&
+    grandTotal > 0 &&
+    parsedCash !== null &&
+    parsedCash < grandTotal
+      ? grandTotal - parsedCash
       : null
 
   const changeAmount =
-    cartTotal > 0 && parsedCash !== null && parsedCash >= cartTotal
-      ? parsedCash - cartTotal
+    paymentMethod === 'cash' &&
+    grandTotal > 0 &&
+    parsedCash !== null &&
+    parsedCash >= grandTotal
+      ? parsedCash - grandTotal
       : null
 
   const isSaveDisabled =
     submitting ||
     cart.length === 0 ||
-    parsedCash === null ||
-    parsedCash < cartTotal
+    grandTotal <= 0 ||
+    (paymentMethod === 'cash' &&
+      (parsedCash === null || parsedCash < grandTotal))
 
   function getCoffeeChoice(productId) {
     return coffeeSelections[productId] ?? { temp: 'cold', sugar: 'normal' }
@@ -250,14 +381,89 @@ export default function PosPage() {
     setCart((prev) => prev.filter((row) => row.key !== itemKey))
   }
 
+  function resetActiveOrder() {
+    setCart([])
+    setCashInput('')
+    setCustomerName('')
+    setTableNumber('')
+    setOrderType('takeaway')
+    setDiscountInput('')
+    setTaxEnabled(false)
+    setPaymentMethod('cash')
+    setCheckoutError('')
+  }
+
+  function handleHoldOrder() {
+    if (cart.length === 0) return
+
+    const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0)
+    const labelParts = [
+      customerName.trim() || getOrderTypeLabel(orderType),
+      orderType === 'dine_in' && tableNumber.trim()
+        ? `Meja ${tableNumber.trim()}`
+        : '',
+    ].filter(Boolean)
+
+    const heldItem = {
+      id: `${Date.now()}`,
+      label: labelParts.join(' · '),
+      createdAt: new Date().toISOString(),
+      itemCount,
+      totalEstimate: grandTotal,
+      cart,
+      orderType,
+      customerName,
+      tableNumber,
+      discountType,
+      discountInput,
+      taxEnabled,
+      paymentMethod,
+    }
+
+    setHeldOrders((prev) => [heldItem, ...prev])
+    resetActiveOrder()
+  }
+
+  function handleResumeHeldOrder(held) {
+    if (cart.length > 0) {
+      setCheckoutError(
+        'Kosongkan atau simpan sementara keranjang aktif terlebih dahulu.'
+      )
+      return
+    }
+
+    setReceipt(null)
+    setCart(held.cart ?? [])
+    setOrderType(held.orderType ?? 'takeaway')
+    setCustomerName(held.customerName ?? '')
+    setTableNumber(held.tableNumber ?? '')
+    setDiscountType(held.discountType ?? 'percent')
+    setDiscountInput(held.discountInput ?? '')
+    setTaxEnabled(Boolean(held.taxEnabled))
+    setPaymentMethod(held.paymentMethod ?? 'cash')
+    setCashInput('')
+    setCheckoutError('')
+
+    setHeldOrders((prev) => prev.filter((item) => item.id !== held.id))
+  }
+
+  function handleDeleteHeldOrder(heldId) {
+    setHeldOrders((prev) => prev.filter((item) => item.id !== heldId))
+  }
+
   function handleCashChange(raw) {
     const digitsOnly = raw.replace(/\D/g, '')
     setCashInput(digitsOnly)
     setCheckoutError('')
   }
 
-  async function handleCheckout(event) {
-    event.preventDefault()
+  function handleDiscountChange(raw) {
+    const digitsOnly = raw.replace(/\D/g, '')
+    setDiscountInput(digitsOnly)
+    setCheckoutError('')
+  }
+
+  async function executeCheckout() {
     if (isSaveDisabled) return
 
     setCheckoutError('')
@@ -279,29 +485,63 @@ export default function PosPage() {
       subtotal: item.price * item.quantity,
     }))
 
+    const cashSent = paymentMethod === 'cash' ? parsedCash : grandTotal
+
     const { data, error } = await supabase.rpc('create_pos_transaction', {
-      p_cash_received: parsedCash,
+      p_cash_received: cashSent,
       p_items: payloadItems,
+      p_payment_method: paymentMethod,
+      p_order_type: orderType,
+      p_customer_name: customerName.trim() || null,
+      p_table_number: orderType === 'dine_in' ? tableNumber.trim() || null : null,
+      p_discount_type: parsedDiscountValue > 0 ? discountType : null,
+      p_discount_value: parsedDiscountValue,
+      p_tax_enabled: taxEnabled,
     })
 
     setSubmitting(false)
 
     if (error) {
+      setQrisModalOpen(false)
       setCheckoutError(error.message || 'Gagal menyimpan transaksi.')
       return
     }
 
+    setQrisModalOpen(false)
     setReceipt({
       transactionNumber: data?.transaction_number ?? '',
       createdAt: new Date().toISOString(),
+      paymentMethod: data?.payment_method ?? paymentMethod,
+      orderType: data?.order_type ?? orderType,
+      customerName: data?.customer_name ?? (customerName.trim() || null),
+      tableNumber:
+        data?.table_number ??
+        (orderType === 'dine_in' ? tableNumber.trim() || null : null),
       items: receiptItems,
-      totalAmount: data?.total_amount ?? cartTotal,
-      cashReceived: data?.cash_received ?? parsedCash,
-      changeAmount: data?.change_amount ?? parsedCash - cartTotal,
+      subtotalAmount: data?.subtotal_amount ?? subtotalAmount,
+      discountAmount: data?.discount_amount ?? discountAmount,
+      taxAmount: data?.tax_amount ?? taxAmount,
+      totalAmount: data?.total_amount ?? grandTotal,
+      cashReceived: data?.cash_received ?? cashSent,
+      changeAmount:
+        data?.change_amount ??
+        (paymentMethod === 'cash' ? parsedCash - grandTotal : 0),
     })
-    setCart([])
-    setCashInput('')
+
+    resetActiveOrder()
     await loadProducts()
+  }
+
+  function handleCheckoutSubmit(event) {
+    event.preventDefault()
+    if (isSaveDisabled) return
+
+    if (paymentMethod === 'qris') {
+      setQrisModalOpen(true)
+      return
+    }
+
+    executeCheckout()
   }
 
   return (
@@ -375,7 +615,7 @@ export default function PosPage() {
         ) : filteredProducts.length === 0 ? (
           <p className="state-message">Belum ada produk</p>
         ) : (
-          <div className="menu-grid">
+          <div key={categoryFilter} className="menu-grid tab-fade">
             {filteredProducts.map((product) => {
               const outOfStock = product.stock <= 0
               const inCart = qtyInCartByProduct[product.id] ?? 0
@@ -496,10 +736,20 @@ export default function PosPage() {
         aria-labelledby="cart-heading"
       >
         {receipt ? (
-          <div className="receipt-sheet" role="status">
+          <div
+            className={`receipt-sheet thermal-${thermalWidth}`}
+            role="status"
+          >
             <div className="receipt-brand">
-              <span className="brand-mark">cofee&amp;chill</span>
-              <span className="receipt-tagline">Struk Pembayaran Tunai</span>
+              <img
+                src="/logo-struk.jpg"
+                alt="Cofee & Chill"
+                className="receipt-logo-img"
+              />
+              <span className="receipt-tagline">
+                Struk {getOrderTypeLabel(receipt.orderType)} ·{' '}
+                {getPaymentMethodLabel(receipt.paymentMethod)}
+              </span>
             </div>
 
             <div className="receipt-meta">
@@ -510,6 +760,26 @@ export default function PosPage() {
               <div>
                 <span>Waktu</span>
                 <span>{formatWibDateTime(receipt.createdAt)}</span>
+              </div>
+              <div>
+                <span>Tipe Pesanan</span>
+                <span>{getOrderTypeLabel(receipt.orderType)}</span>
+              </div>
+              {receipt.customerName ? (
+                <div>
+                  <span>Pelanggan</span>
+                  <span>{receipt.customerName}</span>
+                </div>
+              ) : null}
+              {receipt.orderType === 'dine_in' && receipt.tableNumber ? (
+                <div>
+                  <span>No. Meja</span>
+                  <span>{receipt.tableNumber}</span>
+                </div>
+              ) : null}
+              <div>
+                <span>Pembayaran</span>
+                <strong>{getPaymentMethodLabel(receipt.paymentMethod)}</strong>
               </div>
             </div>
 
@@ -537,32 +807,80 @@ export default function PosPage() {
             <div className="receipt-divider" />
 
             <div className="receipt-totals">
+              <div className="receipt-total-row">
+                <span>Subtotal</span>
+                <span>{formatRupiah(receipt.subtotalAmount)}</span>
+              </div>
+              {receipt.discountAmount > 0 ? (
+                <div className="receipt-total-row">
+                  <span>Diskon</span>
+                  <span>−{formatRupiah(receipt.discountAmount)}</span>
+                </div>
+              ) : null}
+              {receipt.taxAmount > 0 ? (
+                <div className="receipt-total-row">
+                  <span>PB1 10%</span>
+                  <span>{formatRupiah(receipt.taxAmount)}</span>
+                </div>
+              ) : null}
               <div className="receipt-total-row grand">
                 <span>Total</span>
                 <strong>{formatRupiah(receipt.totalAmount)}</strong>
               </div>
-              <div className="receipt-total-row">
-                <span>Tunai</span>
-                <span>{formatRupiah(receipt.cashReceived)}</span>
-              </div>
-              <div className="receipt-total-row">
-                <span>Kembalian</span>
-                <strong>{formatRupiah(receipt.changeAmount)}</strong>
-              </div>
+              {receipt.paymentMethod === 'cash' ? (
+                <>
+                  <div className="receipt-total-row">
+                    <span>Tunai</span>
+                    <span>{formatRupiah(receipt.cashReceived)}</span>
+                  </div>
+                  <div className="receipt-total-row">
+                    <span>Kembalian</span>
+                    <strong>{formatRupiah(receipt.changeAmount)}</strong>
+                  </div>
+                </>
+              ) : null}
             </div>
 
             <p className="receipt-footer-note">
               Terima kasih telah berkunjung ke cofee&amp;chill
             </p>
 
+            {isAdmin ? (
+              <div className="thermal-controls no-print">
+                <span className="thermal-label">Ukuran Termal:</span>
+                <div className="discount-unit-toggle">
+                  <button
+                    type="button"
+                    className={
+                      thermalWidth === '58mm' ? 'unit-btn active' : 'unit-btn'
+                    }
+                    onClick={() => setThermalWidth('58mm')}
+                  >
+                    58mm
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      thermalWidth === '80mm' ? 'unit-btn active' : 'unit-btn'
+                    }
+                    onClick={() => setThermalWidth('80mm')}
+                  >
+                    80mm
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             <div className="receipt-actions no-print">
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => window.print()}
-              >
-                Cetak / Simpan PDF
-              </button>
+              {isAdmin ? (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => window.print()}
+                >
+                  Cetak Struk Termal ({thermalWidth})
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn-primary"
@@ -579,18 +897,122 @@ export default function PosPage() {
                 Tagihan
               </h2>
               {cart.length > 0 ? (
+                <div className="cart-header-actions">
+                  <button
+                    type="button"
+                    className="btn-ghost btn-compact"
+                    onClick={handleHoldOrder}
+                    disabled={submitting}
+                  >
+                    Simpan Sementara (Hold)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-compact"
+                    onClick={resetActiveOrder}
+                    disabled={submitting}
+                  >
+                    Kosongkan
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            {heldOrders.length > 0 ? (
+              <div className="held-box" aria-label="Pesanan ditahan">
+                <span className="held-title">
+                  Pesanan Di-hold ({heldOrders.length})
+                </span>
+                <div className="held-list">
+                  {heldOrders.map((held) => (
+                    <div key={held.id} className="held-row">
+                      <div className="held-info">
+                        <strong>{held.label}</strong>
+                        <span>
+                          {held.itemCount} item ·{' '}
+                          {formatRupiah(held.totalEstimate)}
+                        </span>
+                      </div>
+                      <div className="held-actions">
+                        <button
+                          type="button"
+                          className="mini-pill active"
+                          onClick={() => handleResumeHeldOrder(held)}
+                          disabled={submitting}
+                        >
+                          Resume
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-pill danger"
+                          onClick={() => handleDeleteHeldOrder(held.id)}
+                          disabled={submitting}
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="order-meta-box">
+              <div
+                className="segmented-control"
+                role="group"
+                aria-label="Tipe Pesanan"
+              >
                 <button
                   type="button"
-                  className="btn-ghost"
-                  onClick={() => {
-                    setCart([])
-                    setCheckoutError('')
-                  }}
+                  aria-pressed={orderType === 'takeaway'}
+                  className={
+                    orderType === 'takeaway'
+                      ? 'seg-btn active'
+                      : 'seg-btn'
+                  }
+                  onClick={() => setOrderType('takeaway')}
                   disabled={submitting}
                 >
-                  Kosongkan
+                  Takeaway
                 </button>
-              ) : null}
+                <button
+                  type="button"
+                  aria-pressed={orderType === 'dine_in'}
+                  className={
+                    orderType === 'dine_in' ? 'seg-btn active' : 'seg-btn'
+                  }
+                  onClick={() => setOrderType('dine_in')}
+                  disabled={submitting}
+                >
+                  Dine-in
+                </button>
+              </div>
+
+              <div
+                className={
+                  orderType === 'dine_in' ? 'customer-row two' : 'customer-row'
+                }
+              >
+                <input
+                  type="text"
+                  aria-label="Nama Pelanggan (opsional)"
+                  placeholder="Nama pelanggan (opsional)"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  disabled={submitting}
+                />
+                {orderType === 'dine_in' ? (
+                  <input
+                    type="text"
+                    aria-label="Nomor Meja (opsional)"
+                    placeholder="No. Meja"
+                    value={tableNumber}
+                    onChange={(e) => setTableNumber(e.target.value)}
+                    disabled={submitting}
+                  />
+                ) : null}
+              </div>
             </div>
 
             {cart.length === 0 ? (
@@ -660,64 +1082,179 @@ export default function PosPage() {
               </div>
             )}
 
-            <form className="checkout-box" onSubmit={handleCheckout} noValidate>
-              <div className="total-row">
-                <span>Total</span>
-                <strong>{formatRupiah(cartTotal)}</strong>
+            <form
+              className="checkout-box"
+              onSubmit={handleCheckoutSubmit}
+              noValidate
+            >
+              <div className="adjustments-box">
+                <div className="discount-row">
+                  <span className="adjust-label">Diskon</span>
+                  <div className="discount-inputs">
+                    <div className="discount-unit-toggle">
+                      <button
+                        type="button"
+                        className={
+                          discountType === 'percent'
+                            ? 'unit-btn active'
+                            : 'unit-btn'
+                        }
+                        onClick={() => setDiscountType('percent')}
+                        disabled={submitting}
+                      >
+                        %
+                      </button>
+                      <button
+                        type="button"
+                        className={
+                          discountType === 'amount'
+                            ? 'unit-btn active'
+                            : 'unit-btn'
+                        }
+                        onClick={() => setDiscountType('amount')}
+                        disabled={submitting}
+                      >
+                        Rp
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      aria-label="Nominal diskon"
+                      placeholder={discountType === 'percent' ? '0 %' : '0'}
+                      value={discountInput}
+                      onChange={(e) => handleDiscountChange(e.target.value)}
+                      disabled={submitting || cart.length === 0}
+                    />
+                  </div>
+                </div>
+
+                <label className="tax-toggle-row">
+                  <span>Pajak PB1 (10%)</span>
+                  <input
+                    type="checkbox"
+                    checked={taxEnabled}
+                    onChange={(e) => setTaxEnabled(e.target.checked)}
+                    disabled={submitting || cart.length === 0}
+                  />
+                </label>
               </div>
 
-              <div className="field">
-                <label htmlFor="cash-received">Uang Diterima (Rp bulat)</label>
-                <input
-                  id="cash-received"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  placeholder="0"
-                  value={cashInput}
-                  onChange={(e) => handleCashChange(e.target.value)}
-                  disabled={submitting || cart.length === 0}
-                />
+              <div className="bill-breakdown">
+                <div className="bill-line">
+                  <span>Subtotal</span>
+                  <span>{formatRupiah(subtotalAmount)}</span>
+                </div>
+                {discountAmount > 0 ? (
+                  <div className="bill-line discount">
+                    <span>Diskon</span>
+                    <span>−{formatRupiah(discountAmount)}</span>
+                  </div>
+                ) : null}
+                {taxEnabled ? (
+                  <div className="bill-line">
+                    <span>PB1 (10%)</span>
+                    <span>{formatRupiah(taxAmount)}</span>
+                  </div>
+                ) : null}
+                <div className="total-row">
+                  <span>Total</span>
+                  <strong key={grandTotal} className="total-pulse">
+                    {formatRupiah(grandTotal)}
+                  </strong>
+                </div>
               </div>
 
-              <div className="quick-cash">
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  disabled={submitting || cartTotal === 0}
-                  onClick={() => {
-                    setCashInput(String(cartTotal))
-                    setCheckoutError('')
-                  }}
-                >
-                  Uang pas
-                </button>
-                {QUICK_CASH_AMOUNTS.map((btn) => (
+              <div className="payment-methods" role="group" aria-label="Metode Pembayaran">
+                {PAYMENT_METHODS.map((pm) => (
                   <button
-                    key={btn.value}
+                    key={pm.value}
                     type="button"
-                    className="btn-ghost"
-                    disabled={submitting || cartTotal === 0}
+                    aria-pressed={paymentMethod === pm.value}
+                    className={
+                      paymentMethod === pm.value
+                        ? 'pm-btn active'
+                        : 'pm-btn'
+                    }
                     onClick={() => {
-                      setCashInput(String(btn.value))
+                      setPaymentMethod(pm.value)
                       setCheckoutError('')
                     }}
+                    disabled={submitting}
                   >
-                    {btn.label}
+                    {pm.label}
                   </button>
                 ))}
               </div>
 
-              {shortageAmount !== null ? (
-                <div className="change-row short" role="status">
-                  <span>Uang kurang {formatRupiah(shortageAmount)}</span>
-                </div>
-              ) : changeAmount !== null ? (
-                <div className="change-row ok">
-                  <span>Kembalian</span>
-                  <strong>{formatRupiah(changeAmount)}</strong>
-                </div>
-              ) : null}
+              {paymentMethod === 'cash' ? (
+                <>
+                  <div className="field">
+                    <label htmlFor="cash-received">
+                      Uang Diterima (Rp bulat)
+                    </label>
+                    <input
+                      id="cash-received"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      placeholder="0"
+                      value={cashInput}
+                      onChange={(e) => handleCashChange(e.target.value)}
+                      disabled={submitting || cart.length === 0}
+                    />
+                  </div>
+
+                  <div className="quick-cash">
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      disabled={submitting || grandTotal === 0}
+                      onClick={() => {
+                        setCashInput(String(grandTotal))
+                        setCheckoutError('')
+                      }}
+                    >
+                      Uang pas
+                    </button>
+                    {QUICK_CASH_AMOUNTS.map((btn) => (
+                      <button
+                        key={btn.value}
+                        type="button"
+                        className="btn-ghost"
+                        disabled={submitting || grandTotal === 0}
+                        onClick={() => {
+                          setCashInput(String(btn.value))
+                          setCheckoutError('')
+                        }}
+                      >
+                        {btn.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {shortageAmount !== null ? (
+                    <div className="change-row short" role="status">
+                      <span>Uang kurang {formatRupiah(shortageAmount)}</span>
+                    </div>
+                  ) : changeAmount !== null ? (
+                    <div className="change-row ok">
+                      <span>Kembalian</span>
+                      <strong>{formatRupiah(changeAmount)}</strong>
+                    </div>
+                  ) : null}
+                </>
+              ) : paymentMethod === 'qris' ? (
+                <p className="pm-note">
+                  Tekan tombol di bawah untuk menampilkan kode QRIS sebesar{' '}
+                  <strong>{formatRupiah(grandTotal)}</strong>.
+                </p>
+              ) : (
+                <p className="pm-note">
+                  Pastikan pelanggan sudah transfer sebesar{' '}
+                  <strong>{formatRupiah(grandTotal)}</strong> sebelum simpan.
+                </p>
+              )}
 
               {checkoutError ? (
                 <div className="error-box" role="alert">
@@ -730,12 +1267,80 @@ export default function PosPage() {
                 className="btn-primary"
                 disabled={isSaveDisabled}
               >
-                {submitting ? 'Menyimpan…' : 'Simpan'}
+                {submitting
+                  ? 'Menyimpan…'
+                  : paymentMethod === 'qris'
+                    ? 'Tampilkan QRIS'
+                    : paymentMethod === 'transfer'
+                      ? 'Konfirmasi & Simpan'
+                      : 'Simpan'}
               </button>
             </form>
           </>
         )}
       </aside>
+
+      {qrisModalOpen ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="qris-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) {
+              setQrisModalOpen(false)
+            }
+          }}
+        >
+          <div className="modal-card qris-modal">
+            <div className="modal-head">
+              <div>
+                <h2 id="qris-modal-title" className="panel-title">
+                  Pembayaran QRIS
+                </h2>
+                <p className="panel-subtitle">cofee&amp;chill</p>
+              </div>
+              <button
+                type="button"
+                className="qty-btn"
+                aria-label="Tutup modal QRIS"
+                disabled={submitting}
+                onClick={() => setQrisModalOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="qris-body">
+              <DummyQrCode />
+              <div className="qris-amount">{formatRupiah(grandTotal)}</div>
+              <p className="panel-subtitle">
+                Minta pelanggan memindai kode QR di atas, lalu konfirmasi setelah
+                pembayaran berhasil.
+              </p>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={submitting}
+                onClick={() => setQrisModalOpen(false)}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={submitting}
+                onClick={executeCheckout}
+              >
+                {submitting ? 'Menyimpan…' : 'Konfirmasi Sudah Bayar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

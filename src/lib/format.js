@@ -47,3 +47,13 @@ export function formatCoffeeOption(temperature, sugarLevel) {
   }
   return `${tempLabel} · ${sugarMap[sugarLevel] ?? 'Normal Sugar'}`
 }
+
+export function getPaymentMethodLabel(method) {
+  if (method === 'qris') return 'QRIS'
+  if (method === 'transfer') return 'Transfer'
+  return 'Tunai'
+}
+
+export function getOrderTypeLabel(orderType) {
+  return orderType === 'dine_in' ? 'Dine-in' : 'Takeaway'
+}

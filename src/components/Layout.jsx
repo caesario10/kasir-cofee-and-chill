@@ -1,7 +1,18 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase.js'
 
 function NavIcon({ name }) {
+  if (name === 'dashboard') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="9" rx="1.5" />
+        <rect x="14" y="3" width="7" height="5" rx="1.5" />
+        <rect x="14" y="12" width="7" height="9" rx="1.5" />
+        <rect x="3" y="16" width="7" height="5" rx="1.5" />
+      </svg>
+    )
+  }
   if (name === 'pos') {
     return (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -41,21 +52,20 @@ function NavIcon({ name }) {
 
 export default function Layout({ profile, session }) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const role = profile?.role ?? 'kasir'
   const displayName = profile?.full_name || session?.user?.email || 'Pengguna'
-  const initials = displayName
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('') || 'CC'
-
   const navItems = [
     { to: '/pos', label: 'Kasir', icon: 'pos' },
     { to: '/history', label: 'Riwayat', icon: 'history' },
   ]
 
   if (role === 'admin') {
-    navItems.push({ to: '/products', label: 'Produk', icon: 'products' })
+    navItems.push(
+      { to: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
+      { to: '/products', label: 'Produk', icon: 'products' }
+    )
   }
 
   async function handleLogout() {
@@ -65,9 +75,24 @@ export default function Layout({ profile, session }) {
 
   return (
     <div className="app-shell">
-      <aside className="icon-rail" aria-label="Navigasi utama">
-        <div className="rail-brand" title="cofee&chill">
-          <span className="rail-logo">C&amp;C</span>
+      <div
+        className={
+          mobileMenuOpen ? 'drawer-backdrop open' : 'drawer-backdrop'
+        }
+        onClick={() => setMobileMenuOpen(false)}
+        aria-hidden="true"
+      />
+
+      <aside
+        className={mobileMenuOpen ? 'icon-rail open' : 'icon-rail'}
+        aria-label="Navigasi utama"
+      >
+        <div className="rail-brand" title="Cofee & Chill">
+          <img
+            src="/logo-monogram.jpg"
+            alt="C&C"
+            className="rail-logo-img"
+          />
         </div>
 
         <div className="rail-links">
@@ -75,6 +100,7 @@ export default function Layout({ profile, session }) {
             <NavLink
               key={item.to}
               to={item.to}
+              onClick={() => setMobileMenuOpen(false)}
               className={({ isActive }) =>
                 isActive ? 'rail-item active' : 'rail-item'
               }
@@ -98,14 +124,33 @@ export default function Layout({ profile, session }) {
       <div className="app-main-wrap">
         <header className="topbar">
           <div className="topbar-left">
-            <span className="brand-mark">cofee&amp;chill</span>
-            <span className="staging-pill">Staging UI</span>
+            <button
+              type="button"
+              className="btn-ghost mobile-menu-btn"
+              aria-label="Buka menu navigasi"
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <line x1="4" y1="6" x2="20" y2="6" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <line x1="4" y1="18" x2="20" y2="18" />
+              </svg>
+            </button>
+            <img
+              src="/logo-monogram.jpg"
+              alt="C&C"
+              className="topbar-monogram-img"
+            />
+            <span className="brand-mark">Cofee &amp; Chill</span>
           </div>
 
           <div className="user-pill">
-            <span className="user-avatar" aria-hidden="true">
-              {initials}
-            </span>
+            <img
+              src="/logo-monogram.jpg"
+              alt="C&C"
+              className="user-avatar-img"
+            />
             <div className="user-meta">
               <span className="user-role">
                 {role === 'admin' ? 'Admin' : 'Kasir'}
@@ -128,7 +173,9 @@ export default function Layout({ profile, session }) {
               Profil peran belum ditemukan di tabel <code>profiles</code>. Hubungi Admin untuk menambahkan akun ini ke tabel <code>profiles</code>.
             </div>
           ) : (
-            <Outlet />
+            <div key={location.pathname} className="page-transition">
+              <Outlet />
+            </div>
           )}
         </main>
       </div>
