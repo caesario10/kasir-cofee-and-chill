@@ -1907,7 +1907,7 @@ select {
 .login-brand-panel {
   position: relative;
   overflow: hidden;
-  background-color: #2b1b14;
+  background-color: #231411;
   color: #faf8f5;
   padding: 40px 24px 28px;
   display: flex;
@@ -1920,7 +1920,6 @@ select {
 
 .login-brand-center {
   position: relative;
-  z-index: 1;
   margin: auto 0;
   max-width: 400px;
   display: flex;
@@ -2577,5 +2576,111 @@ select {
   .btn-primary,
   .btn-ghost {
     transition: none;
+  }
+}
+
+/* QRIS & Transfer Verification + Checkmark Success Animation */
+@keyframes qrisPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes qrisPulseRing {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes qrisDrawCheck {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.qris-state-box {
+  margin-top: 20px;
+  padding: 16px 8px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.qris-verify-spinner {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid var(--border);
+  border-top-color: var(--primary);
+  animation: spinSmooth 750ms linear infinite;
+}
+
+.qris-state-title {
+  margin: 4px 0 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.qris-success-pop {
+  animation: qrisPopIn 280ms ease-out;
+}
+
+.qris-check-wrap {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+}
+
+.qris-pulse-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(22, 163, 74, 0.25);
+  animation: qrisPulseRing 1.3s ease-out infinite;
+}
+
+.qris-check-circle {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: #16a34a;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 8px 18px rgba(22, 163, 74, 0.28);
+}
+
+.qris-check-path {
+  stroke-dasharray: 32;
+  stroke-dashoffset: 32;
+  animation: qrisDrawCheck 420ms 120ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qris-verify-spinner,
+  .qris-success-pop,
+  .qris-pulse-ring,
+  .qris-check-path {
+    animation: none;
+    stroke-dashoffset: 0;
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import ProductPhoto from '../components/ProductPhoto.jsx'
 import {
@@ -171,6 +171,9 @@ export default function PosPage({ profile }) {
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [cashInput, setCashInput] = useState('')
   const [qrisModalOpen, setQrisModalOpen] = useState(false)
+  const [qrisStage, setQrisStage] = useState('qr')
+  const [pendingReceipt, setPendingReceipt] = useState(null)
+  const qrisTimerRef = useRef(null)
 
   const [heldOrders, setHeldOrders] = useState(loadInitialHeldOrders)
   const [checkoutError, setCheckoutError] = useState('')
@@ -210,15 +213,23 @@ export default function PosPage({ profile }) {
   }, [heldOrders])
 
   useEffect(() => {
+    return () => {
+      if (qrisTimerRef.current) {
+        clearTimeout(qrisTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
     if (!qrisModalOpen) return
     function onKeyDown(e) {
-      if (e.key === 'Escape' && !submitting) {
+      if (e.key === 'Escape' && !submitting && qrisStage === 'qr') {
         setQrisModalOpen(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [qrisModalOpen, submitting])
+  }, [qrisModalOpen, submitting, qrisStage])
 
   const filteredProducts = useMemo(() => {
     const keyword = search.trim().toLowerCase()
@@ -463,7 +474,20 @@ export default function PosPage({ profile }) {
     setCheckoutError('')
   }
 
-  async function executeCheckout() {
+  function finishQrisToReceipt(nextReceipt) {
+    if (qrisTimerRef.current) {
+      clearTimeout(qrisTimerRef.current)
+      qrisTimerRef.current = null
+    }
+    setQrisModalOpen(false)
+    setQrisStage('qr')
+    setPendingReceipt(null)
+    if (nextReceipt) {
+      setReceipt(nextReceipt)
+    }
+  }
+
+  async function executeCheckout(showSuccessAnimation = false) {
     if (isSaveDisabled) return
 
     setCheckoutError('')
@@ -503,12 +527,12 @@ export default function PosPage({ profile }) {
 
     if (error) {
       setQrisModalOpen(false)
+      setQrisStage('qr')
       setCheckoutError(error.message || 'Gagal menyimpan transaksi.')
       return
     }
 
-    setQrisModalOpen(false)
-    setReceipt({
+    const createdReceipt = {
       transactionNumber: data?.transaction_number ?? '',
       createdAt: new Date().toISOString(),
       paymentMethod: data?.payment_method ?? paymentMethod,
@@ -526,10 +550,31 @@ export default function PosPage({ profile }) {
       changeAmount:
         data?.change_amount ??
         (paymentMethod === 'cash' ? parsedCash - grandTotal : 0),
-    })
+    }
 
     resetActiveOrder()
     await loadProducts()
+
+    if (showSuccessAnimation) {
+      setPendingReceipt(createdReceipt)
+      setQrisStage('success')
+      qrisTimerRef.current = setTimeout(() => {
+        finishQrisToReceipt(createdReceipt)
+      }, 1500)
+      return
+    }
+
+    setQrisModalOpen(false)
+    setQrisStage('qr')
+    setReceipt(createdReceipt)
+  }
+
+  function handleQrisConfirm() {
+    if (isSaveDisabled || qrisStage !== 'qr') return
+    setQrisStage('verifying')
+    qrisTimerRef.current = setTimeout(() => {
+      executeCheckout(true)
+    }, 1000)
   }
 
   function handleCheckoutSubmit(event) {
@@ -537,11 +582,23 @@ export default function PosPage({ profile }) {
     if (isSaveDisabled) return
 
     if (paymentMethod === 'qris') {
+      setQrisStage('qr')
+      setPendingReceipt(null)
       setQrisModalOpen(true)
       return
     }
 
-    executeCheckout()
+    if (paymentMethod === 'transfer') {
+      setQrisStage('verifying')
+      setPendingReceipt(null)
+      setQrisModalOpen(true)
+      qrisTimerRef.current = setTimeout(() => {
+        executeCheckout(true)
+      }, 1000)
+      return
+    }
+
+    executeCheckout(false)
   }
 
   return (
@@ -1287,7 +1344,7 @@ export default function PosPage({ profile }) {
           aria-modal="true"
           aria-labelledby="qris-modal-title"
           onClick={(e) => {
-            if (e.target === e.currentTarget && !submitting) {
+            if (e.target === e.currentTarget && !submitting && qrisStage === 'qr') {
               setQrisModalOpen(false)
             }
           }}
@@ -1296,48 +1353,106 @@ export default function PosPage({ profile }) {
             <div className="modal-head">
               <div>
                 <h2 id="qris-modal-title" className="panel-title">
-                  Pembayaran QRIS
+                  {qrisStage === 'success'
+                    ? 'Pembayaran Diterima'
+                    : paymentMethod === 'transfer'
+                      ? 'Verifikasi Transfer'
+                      : 'Pembayaran QRIS'}
                 </h2>
                 <p className="panel-subtitle">cofee&amp;chill</p>
               </div>
-              <button
-                type="button"
-                className="qty-btn"
-                aria-label="Tutup modal QRIS"
-                disabled={submitting}
-                onClick={() => setQrisModalOpen(false)}
-              >
-                ×
-              </button>
+              {qrisStage === 'qr' ? (
+                <button
+                  type="button"
+                  className="qty-btn"
+                  aria-label="Tutup modal QRIS"
+                  disabled={submitting}
+                  onClick={() => setQrisModalOpen(false)}
+                >
+                  ×
+                </button>
+              ) : null}
             </div>
 
-            <div className="qris-body">
-              <DummyQrCode />
-              <div className="qris-amount">{formatRupiah(grandTotal)}</div>
-              <p className="panel-subtitle">
-                Minta pelanggan memindai kode QR di atas, lalu konfirmasi setelah
-                pembayaran berhasil.
-              </p>
-            </div>
+            {qrisStage === 'verifying' ? (
+              <div className="qris-state-box" role="status">
+                <div className="qris-verify-spinner" aria-hidden="true" />
+                <p className="qris-state-title">Memverifikasi pembayaran...</p>
+                <span className="panel-subtitle">
+                  Menyimpan transaksi {formatRupiah(grandTotal)}
+                </span>
+              </div>
+            ) : qrisStage === 'success' && pendingReceipt ? (
+              <div className="qris-state-box qris-success-pop" role="status">
+                <div className="qris-check-wrap" aria-hidden="true">
+                  <span className="qris-pulse-ring" />
+                  <span className="qris-check-circle">
+                    <svg
+                      className="qris-check-svg"
+                      viewBox="0 0 24 24"
+                      width="32"
+                      height="32"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path className="qris-check-path" d="M5 13l4 4L19 7" />
+                    </svg>
+                  </span>
+                </div>
+                <p className="qris-state-title">
+                  Pembayaran{' '}
+                  {getPaymentMethodLabel(pendingReceipt.paymentMethod)} Berhasil!
+                </p>
+                <div className="qris-amount">
+                  {formatRupiah(pendingReceipt.totalAmount)}
+                </div>
+                <span className="panel-subtitle">
+                  Menyiapkan struk digital…
+                </span>
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => finishQrisToReceipt(pendingReceipt)}
+                  >
+                    Cetak / Lihat Struk
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="qris-body">
+                  <DummyQrCode />
+                  <div className="qris-amount">{formatRupiah(grandTotal)}</div>
+                  <p className="panel-subtitle">
+                    Minta pelanggan memindai kode QR di atas, lalu konfirmasi
+                    setelah pembayaran berhasil.
+                  </p>
+                </div>
 
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn-ghost"
-                disabled={submitting}
-                onClick={() => setQrisModalOpen(false)}
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                className="btn-primary"
-                disabled={submitting}
-                onClick={executeCheckout}
-              >
-                {submitting ? 'Menyimpan…' : 'Konfirmasi Sudah Bayar'}
-              </button>
-            </div>
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    disabled={submitting}
+                    onClick={() => setQrisModalOpen(false)}
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={submitting}
+                    onClick={handleQrisConfirm}
+                  >
+                    Konfirmasi Sudah Bayar
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       ) : null}
